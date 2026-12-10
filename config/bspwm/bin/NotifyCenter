@@ -18,7 +18,7 @@ BSPDIR="$HOME/.config/bspwm"
 # --no-daemonize: never start a second eww; timeout: a frozen eww can't hang us
 EWW=(timeout 3 eww --no-daemonize -c "$BSPDIR/eww")
 
-SHOWN=500     # notifications listed in the panel (scrollable); NotifyLog keeps 500
+SHOWN=200     # notifications listed in the panel (scrollable); NotifyLog keeps 500
 
 # Bell on the bar (Font Awesome bells from "Symbols Nerd Font", which every
 # bar loads for it): outline, solid in the theme's accent when there's
@@ -28,6 +28,13 @@ BELL_DOT=$'\uF0F3'   # nf-fa-bell
 BELL_OFF=$'\uF1F7'   # nf-fa-bell_slash_o
 
 mkdir -p "$DIR"; touch "$LOG"
+
+# A power cut while a notification was being saved can leave zero bytes or a
+# half line in the log, and one bad line made the whole list come up empty:
+# drop what can't be read, keep the rest.
+if ! jq -e . "$LOG" >/dev/null 2>&1 && [ -s "$LOG" ]; then
+    tr -d '\000' < "$LOG" | jq -cR 'fromjson? // empty' > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+fi
 
 # Entries written before keys existed get one, so they can be opened/deleted.
 if grep -qv '"key"' "$LOG"; then
@@ -114,12 +121,18 @@ push_data() { # $1 = unread threshold (unix time), $2 = max list height in px
                    else (.time | strflocaltime("%H:%M")) end;
         reverse | .[:$max]
         | map({key, app: ((.app // "") | if . == "" then "Notification" else . end),
-               summary: ((.summary // "") | clean), body: ((.body // "") | clean),
+               summary: ((.summary // "") | clean | .[:200]), body: ((.body // "") | clean | .[:300]),
                urgency: (.urgency // "NORMAL"), ago: ago, day: day, unread: (.time > $seen),
                icon: ((.icon // "") as $i | if $i == "" or ($missing | index($i)) then "" else $i end)})
         | map(if .body == .summary then .body = "" else . end)
         | . as $a | [range(length) as $i | $a[$i] + {header: (if $i == 0 or $a[$i - 1].day != $a[$i].day then $a[$i].day else "" end)}]' \
         "$LOG")
+
+    # The list goes to eww as one argument, and Linux refuses one over 128 KB
+    # (the update failed and the panel showed nothing): fewer, newest first
+    while [ "${#items}" -gt 120000 ]; do
+        items=$(jq -c '.[:(length * 3 / 4 | floor)]' <<< "$items")
+    done
 
     local total unread sub height
     total=$(wc -l < "$LOG")
