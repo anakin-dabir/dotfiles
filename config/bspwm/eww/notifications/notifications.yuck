@@ -6,6 +6,7 @@
 (defvar nc_dnd false)
 (defvar nc_confirm false)    ;; "Clear" was clicked once, waiting for the second click
 (defvar nc_height 0)
+(defvar nc_more 0)         ;; older ones not listed yet ("Show older" adds them)
 
 (defwidget nc-card [n]
   (box :orientation "v" :space-evenly false
@@ -65,8 +66,14 @@
     (revealer :reveal {nc_total > 0} :transition "none"
       (scroll :class "nc-scroll" :vscroll true :hscroll false :height {nc_total > 0 ? nc_height : 0}
         (box :class "nc-list" :orientation "v" :space-evenly false :spacing 8
-          (for n in nc_items
-            (nc-card :n n)))))))
+          ;; (the cards in a box of their own: eww puts a for's items after
+          ;; everything else in its box, so the button came out on top)
+          (box :orientation "v" :space-evenly false :spacing 8
+            (for n in nc_items
+              (nc-card :n n)))
+          (eventbox :cursor "pointer" :visible {nc_more > 0}
+            (button :class "nc-pill nc-more" :onclick "~/.config/bspwm/bin/NotifyCenter --more &"
+              (label :text "Show older (${nc_more} more)"))))))))
 
 (defwindow notifcenter
   :geometry (geometry :x "0px" :y "0px" :width "400px" :anchor "top left")

@@ -6,6 +6,7 @@
 #   NotifyCenter --open K    go to the app notification K came from
 #   NotifyCenter --delete K  remove notification K
 #   NotifyCenter --clear     remove all notifications
+#   NotifyCenter --more      list older notifications too ("Show older")
 #   NotifyCenter --close     close the panel
 #   NotifyCenter --refresh   update the bell and the open panel (NotifyLog calls this)
 # Opening, placing and closing the panel is done by bin/BarPanel, like the
@@ -18,7 +19,10 @@ BSPDIR="$HOME/.config/bspwm"
 # --no-daemonize: never start a second eww; timeout: a frozen eww can't hang us
 EWW=(timeout 3 eww --no-daemonize -c "$BSPDIR/eww")
 
-SHOWN=200     # notifications listed in the panel (scrollable); NotifyLog keeps 500
+# The panel opens with the newest FIRST (each card costs eww ~7 ms to draw:
+# 200 took 1.8 s to open); "Show older" at the bottom adds MORE at a time,
+# up to MOST. NotifyLog keeps 500.
+FIRST=25 MORE=50 MOST=300
 
 # Bell on the bar (Font Awesome bells from "Symbols Nerd Font", which every
 # bar loads for it): outline, solid in the theme's accent when there's
@@ -41,6 +45,7 @@ if grep -qv '"key"' "$LOG"; then
     jq -c '. + {key: (.key // "\(.time)\(input_line_number)")}' "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 fi
 
+shown()      { cat "$DIR/shown" 2>/dev/null || echo "$FIRST"; }
 is_paused()  { [ "$(dunstctl is-paused 2>/dev/null)" = true ]; }
 seen_time()  { cat "$SEEN" 2>/dev/null || echo 0; }
 mark_seen()  { date +%s > "$SEEN"; }
@@ -106,7 +111,7 @@ push_data() { # $1 = unread threshold (unix time), $2 = max list height in px
         while IFS= read -r p; do [ -f "$p" ] || printf '%s\n' "$p"; done | jq -R . | jq -sc .)
 
     items=$(jq -sc \
-        --argjson now "$(date +%s)" --argjson seen "${1:-$(seen_time)}" --argjson max "$SHOWN" \
+        --argjson now "$(date +%s)" --argjson seen "${1:-$(seen_time)}" --argjson max "$(shown)" \
         --arg today "$(date +%F)" --arg yday "$(date -d yesterday +%F)" \
         --argjson missing "$missing" '
         def clean: gsub("<[^>]*>"; "") | gsub("&lt;"; "<") | gsub("&gt;"; ">") | gsub("&quot;"; "\"")
@@ -134,8 +139,10 @@ push_data() { # $1 = unread threshold (unix time), $2 = max list height in px
         items=$(jq -c '.[:(length * 3 / 4 | floor)]' <<< "$items")
     done
 
-    local total unread sub height
+    local total unread sub height more
     total=$(wc -l < "$LOG")
+    more=$(( (total < MOST ? total : MOST) - $(jq length <<< "$items") ))
+    [ "$more" -lt 0 ] && more=0
     unread=$(jq '[.[] | select(.unread)] | length' <<< "$items")
     if [ "$total" -eq 0 ]; then sub="You're all caught up"
     elif [ "$unread" -gt 0 ]; then sub="$unread new · $total saved"
@@ -148,7 +155,7 @@ push_data() { # $1 = unread threshold (unix time), $2 = max list height in px
     [ "$height" -gt "$max" ] && height=$max
 
     "${EWW[@]}" update nc_items="$items" nc_total="$total" nc_sub="$sub" \
-        nc_dnd="$(is_paused && echo true || echo false)" nc_height="$height" >/dev/null 2>&1
+        nc_dnd="$(is_paused && echo true || echo false)" nc_height="$height" nc_more="$more" >/dev/null 2>&1
 }
 
 entry() { jq -c --arg k "$1" 'select(.key == $k)' "$LOG" | head -1; }
@@ -235,10 +242,13 @@ case "$1" in
     --open)    open_entry "$2" ;;
     --delete)  delete_entry "$2" ;;
     --clear)   clear_all ;;
-    --data)    push_data "$(seen_time)" "$2"
+    --data)    echo "$FIRST" > "$DIR/shown"
+               push_data "$(seen_time)" "$2"
                "${EWW[@]}" update nc_confirm=false >/dev/null 2>&1
                mark_seen; refresh_bars ;;
     --closed)  mark_seen; refresh_bars ;;
+    --more)    n=$(( $(shown) + MORE )); echo $(( n > MOST ? MOST : n )) > "$DIR/shown"
+               push_data "$(seen_time)" ;;
     --close)   exec "$BSPDIR/bin/BarPanel" --close ;;
     --refresh) if panel_open; then push_data; mark_seen; fi; refresh_bars ;;
     *)         exec "$BSPDIR/bin/BarPanel" notifcenter ;;
