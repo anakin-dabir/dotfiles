@@ -31,9 +31,9 @@
   "clipboard_list": true,
   "clipboard_clear": true,
   "capture_shots": true,
-  "capture_record": true,
-  "capture_last": true,
-  "capture_button": true,
+  "capture_record": false,
+  "capture_last": false,
+  "capture_button": false,
   "windows_list": true,
   "windows_focused": true,
   "windows_layout": true,
@@ -72,9 +72,9 @@
       "network_button"
     ],
     "network_rows": [
-      "network_airplane",
       "network_wifi",
-      "network_bluetooth"
+      "network_bluetooth",
+      "network_airplane"
     ],
     "battery": [
       "battery_mode",
@@ -120,7 +120,7 @@
     ]
   },
   "first": {
-    "network_rows": "network_airplane",
+    "network_rows": "network_wifi",
     "battery_toggles": "battery_night"
   },
   "any": {
